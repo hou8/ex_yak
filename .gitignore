@@ -25,3 +25,4 @@ ex_yak-*.tar
 # Yaklang source (referenced for proto generation, not part of this project)
 /yaklang/
 
+.claude

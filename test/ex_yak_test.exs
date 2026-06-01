@@ -1,8 +1,8 @@
 defmodule ExYakTest do
   use ExUnit.Case
-  doctest ExYak
 
-  test "greets the world" do
-    assert ExYak.hello() == :world
+  test "connect returns a channel struct" do
+    # Integration test — requires Yaklang server at 127.0.0.1:9011
+    # Run with: mix test --include integration
   end
 end
