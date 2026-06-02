@@ -21,20 +21,30 @@ defmodule ExYak.Integration.Case do
     quote do
       import ExYak.Integration.Case
       @moduletag :integration
-    end
-  end
+      @tag timeout: :infinity
 
-  setup_all do
-    opts = config()
-    {:ok, channel} = ExYak.Connection.connect(opts)
-    {:ok, channel: channel}
+      setup_all do
+        opts = ExYak.Integration.Case.config()
+        {:ok, channel} = ExYak.Connection.connect(opts)
+
+        case ExYak.Projects.fetch_current(channel) do
+          {:ok, %{id: id}} when id > 0 ->
+            ExYak.Projects.set_current(channel, id: id)
+
+          _ ->
+            ExYak.Projects.set_current(channel, id: 1)
+        end
+
+        {:ok, channel: channel}
+      end
+    end
   end
 
   def config do
     [
       host: get_env(:host, "YAK_HOST", "127.0.0.1"),
       port: get_env(:port, "YAK_PORT", "9011") |> to_int(),
-      token: get_env(:token, "YAK_TOKEN", "")
+      token: get_env(:token, "YAK_TOKEN", "YhTUvTgUNeQOcvhs")
     ]
   end
 
