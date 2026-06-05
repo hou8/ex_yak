@@ -8,19 +8,20 @@ defmodule ExYak.MITM do
   ## Examples
 
       # List all replacer rules
-      {:ok, resp} = ExYak.MITM.list_replacer_rules(channel)
+      {:ok, resp} = ExYak.MITM.list_replacer_rules()
 
       # Search replacer rules
-      {:ok, resp} = ExYak.MITM.list_replacer_rules(channel, keyword: "header")
+      {:ok, resp} = ExYak.MITM.list_replacer_rules(keyword: "header")
 
       # Get current active rules
-      {:ok, rules} = ExYak.MITM.fetch_current_rules(channel)
+      {:ok, rules} = ExYak.MITM.fetch_current_rules()
 
       # Set new active rules (pass the original struct from fetch_current_rules)
-      {:ok, resp} = ExYak.MITM.put_current_rules(channel, rules)
+      {:ok, resp} = ExYak.MITM.put_current_rules(rules)
   """
 
   alias ExYak.Generated.Ypb.Yak.Stub
+  alias ExYak.Pool
   alias ExYak.Response
 
   @type query_opts :: [
@@ -29,11 +30,6 @@ defmodule ExYak.MITM do
 
   @doc """
   Queries MITM replacer rules with optional keyword filter.
-
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of query options (see `t:query_opts/0`)
 
   ## Options
 
@@ -48,25 +44,23 @@ defmodule ExYak.MITM do
 
   ## Examples
 
-      {:ok, resp} = ExYak.MITM.list_replacer_rules(channel, keyword: "host")
+      {:ok, resp} = ExYak.MITM.list_replacer_rules(keyword: "host")
   """
-  @spec list_replacer_rules(GRPC.Channel.t(), query_opts()) :: {:ok, map()} | {:error, term()}
-  def list_replacer_rules(channel, opts \\ []) do
+  @spec list_replacer_rules(query_opts()) :: {:ok, map()} | {:error, term()}
+  def list_replacer_rules(opts \\ []) do
     req = %ExYak.Generated.Ypb.QueryMITMReplacerRulesRequest{
       KeyWord: Keyword.get(opts, :keyword, "")
     }
 
-    with {:ok, resp} <- Stub.query_mitm_replacer_rules(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.query_mitm_replacer_rules(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
   Gets the current active MITM content replacer rules.
-
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
 
   ## Returns
 
@@ -75,19 +69,21 @@ defmodule ExYak.MITM do
 
   ## Examples
 
-      {:ok, rules} = ExYak.MITM.fetch_current_rules(channel)
+      {:ok, rules} = ExYak.MITM.fetch_current_rules()
   """
-  @spec fetch_current_rules(GRPC.Channel.t()) :: {:ok, map()} | {:error, term()}
-  def fetch_current_rules(channel) do
-    with {:ok, resp} <- Stub.get_current_rules(channel, %ExYak.Generated.Ypb.Empty{}) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+  @spec fetch_current_rules() :: {:ok, map()} | {:error, term()}
+  def fetch_current_rules do
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.get_current_rules(channel, %ExYak.Generated.Ypb.Empty{}) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
   Sets the current MITM content replacer rules.
 
-  Pass a rules struct (typically obtained from `fetch_current_rules/1` and modified)
+  Pass a rules struct (typically obtained from `fetch_current_rules/0` and modified)
   to update the active replacer rules.
 
   Accepts either a raw protobuf struct or a map (which will be converted back
@@ -95,7 +91,6 @@ defmodule ExYak.MITM do
 
   ## Parameters
 
-    - `channel` — a connected `GRPC.Channel.t()`
     - `rules` — a protobuf struct or a map with snake_case keys
 
   ## Returns
@@ -105,23 +100,27 @@ defmodule ExYak.MITM do
 
   ## Examples
 
-      {:ok, current} = ExYak.MITM.fetch_current_rules(channel)
-      {:ok, resp} = ExYak.MITM.put_current_rules(channel, current)
+      {:ok, current} = ExYak.MITM.fetch_current_rules()
+      {:ok, resp} = ExYak.MITM.put_current_rules(current)
   """
-  @spec put_current_rules(GRPC.Channel.t(), struct() | map()) :: {:ok, map()} | {:error, term()}
-  def put_current_rules(channel, %{__struct__: _} = rules) do
-    with {:ok, resp} <- Stub.set_current_rules(channel, rules) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+  @spec put_current_rules(struct() | map()) :: {:ok, map()} | {:error, term()}
+  def put_current_rules(%{__struct__: _} = rules) do
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.set_current_rules(channel, rules) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
-  def put_current_rules(channel, %{} = rules) do
+  def put_current_rules(%{} = rules) do
     rules
     |> map_to_struct(ExYak.Generated.Ypb.MITMContentReplacers)
     |> then(fn struct ->
-      with {:ok, resp} <- Stub.set_current_rules(channel, struct) do
-        {:ok, Response.to_snake_case(resp)}
-      end
+      Pool.checkout(fn channel ->
+        with {:ok, resp} <- Stub.set_current_rules(channel, struct) do
+          {:ok, Response.to_snake_case(resp)}
+        end
+      end)
     end)
   end
 
@@ -131,7 +130,7 @@ defmodule ExYak.MITM do
 
     values =
       Enum.map(proto_fields, fn k ->
-        snake = k |> Atom.to_string() |> Macro.underscore() |> String.to_atom()
+        snake = k |> Atom.to_string() |> Macro.underscore() |> String.to_existing_atom()
         Map.get(map, snake) || Map.get(map, k) || Map.get(defaults, k)
       end)
 

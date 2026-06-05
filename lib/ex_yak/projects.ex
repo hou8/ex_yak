@@ -8,19 +8,20 @@ defmodule ExYak.Projects do
   ## Examples
 
       # List all projects
-      {:ok, resp} = ExYak.Projects.list(channel)
+      {:ok, resp} = ExYak.Projects.list()
 
       # Search projects by name
-      {:ok, resp} = ExYak.Projects.list(channel, name: "pentest")
+      {:ok, resp} = ExYak.Projects.list(name: "pentest")
 
       # Set the active project
-      {:ok, resp} = ExYak.Projects.set_current(channel, name: "my-project")
+      {:ok, resp} = ExYak.Projects.set_current(name: "my-project")
 
       # Get current project details
-      {:ok, resp} = ExYak.Projects.fetch_current(channel)
+      {:ok, resp} = ExYak.Projects.fetch_current()
   """
 
   alias ExYak.Generated.Ypb.Yak.Stub
+  alias ExYak.Pool
   alias ExYak.Response
 
   @type pagination_opts :: [page: pos_integer(), limit: pos_integer()]
@@ -43,11 +44,6 @@ defmodule ExYak.Projects do
   @doc """
   Queries available projects.
 
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of query options (see `t:query_opts/0`)
-
   ## Options
 
   | Option       | Type                  | Default | Description           |
@@ -62,27 +58,24 @@ defmodule ExYak.Projects do
 
   ## Examples
 
-      {:ok, resp} = ExYak.Projects.list(channel, name: "pentest", pagination: [page: 1, limit: 10])
+      {:ok, resp} = ExYak.Projects.list(name: "pentest", pagination: [page: 1, limit: 10])
   """
-  @spec list(GRPC.Channel.t(), query_opts()) :: {:ok, map()} | {:error, term()}
-  def list(channel, opts \\ []) do
+  @spec list(query_opts()) :: {:ok, map()} | {:error, term()}
+  def list(opts \\ []) do
     req = %ExYak.Generated.Ypb.GetProjectsRequest{
       ProjectName: Keyword.get(opts, :name, ""),
       Pagination: build_pagination(opts)
     }
 
-    with {:ok, resp} <- Stub.get_projects(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.get_projects(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
   Sets the current (active) project.
-
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of project options (see `t:set_current_opts/0`)
 
   ## Options
 
@@ -99,28 +92,25 @@ defmodule ExYak.Projects do
 
   ## Examples
 
-      {:ok, resp} = ExYak.Projects.set_current(channel, name: "my-project")
+      {:ok, resp} = ExYak.Projects.set_current(name: "my-project")
   """
-  @spec set_current(GRPC.Channel.t(), set_current_opts()) :: {:ok, map()} | {:error, term()}
-  def set_current(channel, opts) when is_list(opts) do
+  @spec set_current(set_current_opts()) :: {:ok, map()} | {:error, term()}
+  def set_current(opts) when is_list(opts) do
     req = %ExYak.Generated.Ypb.SetCurrentProjectRequest{
       ProjectName: Keyword.get(opts, :name, ""),
       Id: Keyword.get(opts, :id, 0),
       Type: Keyword.get(opts, :type, "")
     }
 
-    with {:ok, resp} <- Stub.set_current_project(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.set_current_project(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
   Gets the current active project information.
-
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of options (see `t:fetch_current_opts/0`)
 
   ## Options
 
@@ -135,18 +125,19 @@ defmodule ExYak.Projects do
 
   ## Examples
 
-      {:ok, resp} = ExYak.Projects.fetch_current(channel)
+      {:ok, resp} = ExYak.Projects.fetch_current()
   """
-  @spec fetch_current(GRPC.Channel.t(), fetch_current_opts()) ::
-          {:ok, map()} | {:error, term()}
-  def fetch_current(channel, opts \\ []) do
+  @spec fetch_current(fetch_current_opts()) :: {:ok, map()} | {:error, term()}
+  def fetch_current(opts \\ []) do
     req = %ExYak.Generated.Ypb.GetCurrentProjectExRequest{
       Type: Keyword.get(opts, :type, "")
     }
 
-    with {:ok, resp} <- Stub.get_current_project_ex(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.get_current_project_ex(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   defp build_pagination(opts) do

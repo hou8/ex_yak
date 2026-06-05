@@ -12,7 +12,7 @@ defmodule ExYak.Response do
   def to_snake_case(%{__struct__: _} = struct) do
     struct
     |> Map.from_struct()
-    |> Enum.reject(fn {k, v} -> k == :__pb_extensions__ or is_nil(v) end)
+    |> Enum.reject(fn {k, v} -> k in [:__pb_extensions__, :__unknown_fields__] or is_nil(v) end)
     |> Enum.map(fn {k, v} -> {to_snake(k), to_snake_case(v)} end)
     |> Map.new()
   end

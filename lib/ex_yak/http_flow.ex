@@ -8,29 +8,29 @@ defmodule ExYak.HTTPFlow do
   ## Examples
 
       # List all flows
-      {:ok, resp} = ExYak.HTTPFlow.list(channel)
+      {:ok, resp} = ExYak.HTTPFlow.list()
 
       # Filter by URL
-      {:ok, resp} = ExYak.HTTPFlow.list(channel, search_url: "api.example.com")
+      {:ok, resp} = ExYak.HTTPFlow.list(search_url: "api.example.com")
 
       # Get a single flow
-      {:ok, flow} = ExYak.HTTPFlow.fetch(channel, 42)
-      # => {:ok, %{url: "https://...", method: "GET", ...}}
+      {:ok, flow} = ExYak.HTTPFlow.fetch(42)
 
       # Stream a large response body
-      {:ok, stream} = ExYak.HTTPFlow.fetch_body(channel, 42)
+      {:ok, stream} = ExYak.HTTPFlow.fetch_body(42)
 
       # Tag a flow
-      {:ok, resp} = ExYak.HTTPFlow.set_tag(channel, id: 42, tags: ["interesting"])
+      {:ok, resp} = ExYak.HTTPFlow.set_tag(id: 42, tags: ["interesting"])
 
       # Delete specific flows
-      {:ok, resp} = ExYak.HTTPFlow.delete(channel, [1, 2, 3])
+      {:ok, resp} = ExYak.HTTPFlow.delete([1, 2, 3])
 
       # Delete all flows
-      {:ok, resp} = ExYak.HTTPFlow.delete(channel, :all)
+      {:ok, resp} = ExYak.HTTPFlow.delete(:all)
   """
 
   alias ExYak.Generated.Ypb.Yak.Stub
+  alias ExYak.Pool
   alias ExYak.Response
 
   @type query_opts :: [
@@ -55,11 +55,6 @@ defmodule ExYak.HTTPFlow do
   @doc """
   Queries HTTP flows with optional filters.
 
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of filter options (see `t:query_opts/0`)
-
   ## Options
 
   | Option            | Type              | Default | Description                          |
@@ -76,44 +71,21 @@ defmodule ExYak.HTTPFlow do
   ## Returns
 
     - `{:ok, %{pagination: map(), data: [map()], total: integer()}}` — paginated flow results
-      - `:pagination` — paging metadata (`%{page: integer(), limit: integer()}`)
-      - `:data` — list of flow maps with snake_case keys
-      - `:total` — total matching flows (`integer()`)
     - `{:error, reason}` — request failure
-
-  ## HTTPFlow key fields
-
-  | Field           | Type       | Description                  |
-  |-----------------|------------|------------------------------|
-  | `:id`           | `integer()` | Flow ID                      |
-  | `:hash`         | `String.t()` | Unique hash                 |
-  | `:url`          | `String.t()` | Request URL                |
-  | `:method`       | `String.t()` | HTTP method                |
-  | `:status_code`  | `integer()` | HTTP status code            |
-  | `:content_type` | `String.t()` | Response Content-Type       |
-  | `:is_https`     | `boolean()` | Whether HTTPS               |
-  | `:host`         | `String.t()` | Target host                 |
-  | `:request`      | `binary()`  | Raw request bytes           |
-  | `:response`     | `binary()`  | Raw response bytes          |
-  | `:tags`         | `String.t()` | Comma-separated tags        |
-  | `:created_at`   | `integer()` | Unix timestamp              |
 
   ## Examples
 
-      {:ok, resp} = ExYak.HTTPFlow.list(channel, search_url: "example.com")
-      Enum.each(resp.data, fn flow ->
-        # flow[:method] => "GET"
-        # flow[:url] => "https://example.com/api"
-        # flow[:status_code] => 200
-      end)
+      {:ok, resp} = ExYak.HTTPFlow.list(search_url: "example.com")
   """
-  @spec list(GRPC.Channel.t(), query_opts()) :: {:ok, map()} | {:error, term()}
-  def list(channel, opts \\ []) do
+  @spec list(query_opts()) :: {:ok, map()} | {:error, term()}
+  def list(opts \\ []) do
     req = build_query_request(opts)
 
-    with {:ok, resp} <- Stub.query_http_flows(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.query_http_flows(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
@@ -121,7 +93,6 @@ defmodule ExYak.HTTPFlow do
 
   ## Parameters
 
-    - `channel` — a connected `GRPC.Channel.t()`
     - `id` — the HTTP flow ID
 
   ## Returns
@@ -131,28 +102,26 @@ defmodule ExYak.HTTPFlow do
 
   ## Examples
 
-      {:ok, flow} = ExYak.HTTPFlow.fetch(channel, 42)
-      # flow[:url] => "https://example.com/page"
-      # flow[:method] => "GET"
+      {:ok, flow} = ExYak.HTTPFlow.fetch(42)
   """
-  @spec fetch(GRPC.Channel.t(), integer()) :: {:ok, map()} | {:error, term()}
-  def fetch(channel, id) when is_integer(id) do
+  @spec fetch(integer()) :: {:ok, map()} | {:error, term()}
+  def fetch(id) when is_integer(id) do
     req = %ExYak.Generated.Ypb.GetHTTPFlowByIdRequest{Id: id}
 
-    with {:ok, resp} <- Stub.get_http_flow_by_id(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.get_http_flow_by_id(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
   Streams the body of an HTTP flow (server streaming).
 
-  Returns an `Enumerable` of body chunks. Use `Enum` or `Stream` functions
-  to consume.
+  Returns an `Enumerable` of body chunks.
 
   ## Parameters
 
-    - `channel` — a connected `GRPC.Channel.t()`
     - `id` — the HTTP flow ID
 
   ## Returns
@@ -162,16 +131,18 @@ defmodule ExYak.HTTPFlow do
 
   ## Examples
 
-      {:ok, stream} = ExYak.HTTPFlow.fetch_body(channel, 42)
+      {:ok, stream} = ExYak.HTTPFlow.fetch_body(42)
       chunks = Enum.to_list(stream)
   """
-  @spec fetch_body(GRPC.Channel.t(), integer()) :: {:ok, Enumerable.t()} | {:error, term()}
-  def fetch_body(channel, id) when is_integer(id) do
+  @spec fetch_body(integer()) :: {:ok, Enumerable.t()} | {:error, term()}
+  def fetch_body(id) when is_integer(id) do
     req = %ExYak.Generated.Ypb.GetHTTPFlowBodyByIdRequest{Id: id}
 
-    with {:ok, stream} <- Stub.get_http_flow_body_by_id(channel, req) do
-      {:ok, Stream.map(stream, &Response.to_snake_case/1)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, stream} <- Stub.get_http_flow_body_by_id(channel, req) do
+        {:ok, Stream.map(stream, &Response.to_snake_case/1)}
+      end
+    end)
   end
 
   @doc """
@@ -179,7 +150,6 @@ defmodule ExYak.HTTPFlow do
 
   ## Parameters
 
-    - `channel` — a connected `GRPC.Channel.t()`
     - `ids` — list of HTTP flow IDs
 
   ## Returns
@@ -189,24 +159,21 @@ defmodule ExYak.HTTPFlow do
 
   ## Examples
 
-      {:ok, resp} = ExYak.HTTPFlow.list_by_ids(channel, [1, 2, 3])
+      {:ok, resp} = ExYak.HTTPFlow.list_by_ids([1, 2, 3])
   """
-  @spec list_by_ids(GRPC.Channel.t(), [integer()]) :: {:ok, map()} | {:error, term()}
-  def list_by_ids(channel, ids) when is_list(ids) do
+  @spec list_by_ids([integer()]) :: {:ok, map()} | {:error, term()}
+  def list_by_ids(ids) when is_list(ids) do
     req = %ExYak.Generated.Ypb.GetHTTPFlowByIdsRequest{Ids: ids}
 
-    with {:ok, resp} <- Stub.get_http_flow_by_ids(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.get_http_flow_by_ids(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
   Sets tags for an HTTP flow.
-
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of tag options (see `t:tag_opts/0`)
 
   ## Options
 
@@ -223,20 +190,21 @@ defmodule ExYak.HTTPFlow do
 
   ## Examples
 
-      {:ok, resp} = ExYak.HTTPFlow.set_tag(channel, id: 42, tags: ["interesting", "vuln"])
-      # => {:ok, %{ok: true, reason: ""}}
+      {:ok, resp} = ExYak.HTTPFlow.set_tag(id: 42, tags: ["interesting", "vuln"])
   """
-  @spec set_tag(GRPC.Channel.t(), tag_opts()) :: {:ok, map()} | {:error, term()}
-  def set_tag(channel, opts) when is_list(opts) do
+  @spec set_tag(tag_opts()) :: {:ok, map()} | {:error, term()}
+  def set_tag(opts) when is_list(opts) do
     req = %ExYak.Generated.Ypb.SetTagForHTTPFlowRequest{
       Id: Keyword.get(opts, :id, 0),
       Hash: Keyword.get(opts, :hash, ""),
       Tags: Keyword.get(opts, :tags, [])
     }
 
-    with {:ok, resp} <- Stub.set_tag_for_http_flow(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.set_tag_for_http_flow(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
@@ -244,7 +212,6 @@ defmodule ExYak.HTTPFlow do
 
   ## Parameters
 
-    - `channel` — a connected `GRPC.Channel.t()`
     - `target` — either `:all` to delete all flows, or a list of flow IDs
 
   ## Returns
@@ -254,27 +221,28 @@ defmodule ExYak.HTTPFlow do
 
   ## Examples
 
-      # Delete specific flows
-      {:ok, resp} = ExYak.HTTPFlow.delete(channel, [1, 2, 3])
-
-      # Delete all flows
-      {:ok, resp} = ExYak.HTTPFlow.delete(channel, :all)
+      {:ok, resp} = ExYak.HTTPFlow.delete([1, 2, 3])
+      {:ok, resp} = ExYak.HTTPFlow.delete(:all)
   """
-  @spec delete(GRPC.Channel.t(), :all | [integer()]) :: {:ok, map()} | {:error, term()}
-  def delete(channel, :all) do
+  @spec delete(:all | [integer()]) :: {:ok, map()} | {:error, term()}
+  def delete(:all) do
     req = %ExYak.Generated.Ypb.DeleteHTTPFlowRequest{DeleteAll: true}
 
-    with {:ok, resp} <- Stub.delete_http_flows(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.delete_http_flows(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
-  def delete(channel, ids) when is_list(ids) do
+  def delete(ids) when is_list(ids) do
     req = %ExYak.Generated.Ypb.DeleteHTTPFlowRequest{Id: ids}
 
-    with {:ok, resp} <- Stub.delete_http_flows(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.delete_http_flows(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   defp build_query_request(opts) do

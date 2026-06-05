@@ -23,6 +23,7 @@ defmodule ExYak.MixProject do
     [
       {:grpc, "~> 0.11"},
       {:protobuf, "~> 0.16"},
+      {:nimble_pool, "~> 1.0"},
       {:ex_doc, "~> 0.38", only: :dev, runtime: false}
     ]
   end

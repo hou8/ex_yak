@@ -8,13 +8,14 @@ defmodule ExYak.Sitemap do
   ## Examples
 
       # Generate sitemap for a single target
-      {:ok, resp} = ExYak.Sitemap.generate(channel, "https://example.com")
+      {:ok, resp} = ExYak.Sitemap.generate("https://example.com")
 
       # Generate sitemap for multiple targets
-      {:ok, resp} = ExYak.Sitemap.generate(channel, "https://example.com,https://test.example.com")
+      {:ok, resp} = ExYak.Sitemap.generate("https://example.com,https://test.example.com")
   """
 
   alias ExYak.Generated.Ypb.Yak.Stub
+  alias ExYak.Pool
   alias ExYak.Response
 
   @doc """
@@ -25,7 +26,6 @@ defmodule ExYak.Sitemap do
 
   ## Parameters
 
-    - `channel` — a connected `GRPC.Channel.t()`
     - `targets` — comma-separated target URLs
 
   ## Returns
@@ -36,15 +36,16 @@ defmodule ExYak.Sitemap do
 
   ## Examples
 
-      {:ok, resp} = ExYak.Sitemap.generate(channel, "https://example.com")
-      # resp[:tree_data_json] => JSON bytes representing the website tree
+      {:ok, resp} = ExYak.Sitemap.generate("https://example.com")
   """
-  @spec generate(GRPC.Channel.t(), String.t()) :: {:ok, map()} | {:error, term()}
-  def generate(channel, targets) when is_binary(targets) do
+  @spec generate(String.t()) :: {:ok, map()} | {:error, term()}
+  def generate(targets) when is_binary(targets) do
     req = %ExYak.Generated.Ypb.GenerateWebsiteTreeRequest{Targets: targets}
 
-    with {:ok, resp} <- Stub.generate_website_tree(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.generate_website_tree(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 end

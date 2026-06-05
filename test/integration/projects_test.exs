@@ -1,58 +1,58 @@
 defmodule ExYak.Integration.ProjectsTest do
   use ExYak.Integration.Case
 
-  test "fetch_current returns project description", %{channel: ch} do
-    {:ok, resp} = ExYak.Projects.fetch_current(ch)
+  test "fetch_current returns project description" do
+    {:ok, resp} = ExYak.Projects.fetch_current()
     assert is_binary(resp[:project_name])
   end
 
-  test "fetch_current with type option", %{channel: ch} do
-    {:ok, resp} = ExYak.Projects.fetch_current(ch, type: "default")
+  test "fetch_current with type option" do
+    {:ok, resp} = ExYak.Projects.fetch_current(type: "default")
     assert is_map(resp)
   end
 
-  test "fetch_current with default opts", %{channel: ch} do
-    {:ok, resp} = ExYak.Projects.fetch_current(ch)
+  test "fetch_current with default opts" do
+    {:ok, resp} = ExYak.Projects.fetch_current()
     assert is_map(resp)
   end
 
-  test "list returns project response", %{channel: ch} do
-    {:ok, resp} = ExYak.Projects.list(ch)
+  test "list returns project response" do
+    {:ok, resp} = ExYak.Projects.list()
     assert is_map(resp)
   end
 
-  test "list with pagination", %{channel: ch} do
-    {:ok, resp} = ExYak.Projects.list(ch, pagination: [page: 1, limit: 10])
+  test "list with pagination" do
+    {:ok, resp} = ExYak.Projects.list(pagination: [page: 1, limit: 10])
     assert is_map(resp)
   end
 
-  test "list with name filter", %{channel: ch} do
-    {:ok, resp} = ExYak.Projects.list(ch, name: "test")
+  test "list with name filter" do
+    {:ok, resp} = ExYak.Projects.list(name: "test")
     assert is_map(resp)
   end
 
-  test "set_current returns response", %{channel: ch} do
-    {:ok, current} = ExYak.Projects.fetch_current(ch)
-    {:ok, resp} = ExYak.Projects.set_current(ch, name: "default")
-    assert is_map(resp)
-
-    if current[:id] > 0 do
-      ExYak.Projects.set_current(ch, id: current[:id])
-    end
-  end
-
-  test "set_current with id", %{channel: ch} do
-    {:ok, current} = ExYak.Projects.fetch_current(ch)
-    {:ok, resp} = ExYak.Projects.set_current(ch, id: 0)
+  test "set_current returns response" do
+    {:ok, current} = ExYak.Projects.fetch_current()
+    {:ok, resp} = ExYak.Projects.set_current(name: "default")
     assert is_map(resp)
 
     if current[:id] > 0 do
-      ExYak.Projects.set_current(ch, id: current[:id])
+      ExYak.Projects.set_current(id: current[:id])
     end
   end
 
-  test "set_current with type", %{channel: ch} do
-    {:ok, current} = ExYak.Projects.fetch_current(ch)
+  test "set_current with id" do
+    {:ok, current} = ExYak.Projects.fetch_current()
+    {:ok, resp} = ExYak.Projects.set_current(id: 0)
+    assert is_map(resp)
+
+    if current[:id] > 0 do
+      ExYak.Projects.set_current(id: current[:id])
+    end
+  end
+
+  test "set_current with type" do
+    {:ok, current} = ExYak.Projects.fetch_current()
 
     type =
       case current[:project_type] do
@@ -61,22 +61,22 @@ defmodule ExYak.Integration.ProjectsTest do
       end
 
     {:ok, resp} =
-      ExYak.Projects.set_current(ch, type: type, name: "")
+      ExYak.Projects.set_current(type: type, name: "")
 
     assert is_map(resp)
 
     if current[:id] > 0 do
-      ExYak.Projects.set_current(ch, id: current[:id])
+      ExYak.Projects.set_current(id: current[:id])
     end
   end
 
-  test "set_current with empty opts", %{channel: ch} do
-    {:ok, current} = ExYak.Projects.fetch_current(ch)
-    {:ok, resp} = ExYak.Projects.set_current(ch, [])
+  test "set_current with empty opts" do
+    {:ok, current} = ExYak.Projects.fetch_current()
+    {:ok, resp} = ExYak.Projects.set_current([])
     assert is_map(resp)
 
     if current[:id] > 0 do
-      ExYak.Projects.set_current(ch, id: current[:id])
+      ExYak.Projects.set_current(id: current[:id])
     end
   end
 end

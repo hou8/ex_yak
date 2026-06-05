@@ -9,21 +9,22 @@ defmodule ExYak.Tools do
   ## Examples
 
       # Query CVEs by severity
-      {:ok, resp} = ExYak.Tools.list_cves(channel, severity: "critical")
+      {:ok, resp} = ExYak.Tools.list_cves(severity: "critical")
 
       # Get a specific CVE
-      {:ok, cve} = ExYak.Tools.fetch_cve(channel, "CVE-2024-1234")
+      {:ok, cve} = ExYak.Tools.fetch_cve("CVE-2024-1234")
 
       # Port scan (server streaming)
-      {:ok, stream} = ExYak.Tools.port_scan(channel, targets: "192.168.1.0/24")
+      {:ok, stream} = ExYak.Tools.port_scan(targets: "192.168.1.0/24")
 
       # Generate a reverse shell
-      {:ok, resp} = ExYak.Tools.generate_reverse_shell(channel,
+      {:ok, resp} = ExYak.Tools.generate_reverse_shell(
         ip: "10.0.0.1", port: 4444, system: "linux", shell_type: "bash"
       )
   """
 
   alias ExYak.Generated.Ypb.Yak.Stub
+  alias ExYak.Pool
   alias ExYak.Response
 
   @type pagination_opts :: [page: pos_integer(), limit: pos_integer()]
@@ -56,11 +57,6 @@ defmodule ExYak.Tools do
   @doc """
   Queries CVEs with optional filters.
 
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of query options (see `t:cve_query_opts/0`)
-
   ## Options
 
   | Option       | Type                  | Default | Description                   |
@@ -75,29 +71,12 @@ defmodule ExYak.Tools do
 
     - `{:ok, map()}` — response with snake_case keys, containing CVE records
 
-  ## CVEDetail key fields
-
-  | Field                      | Type        | Description                     |
-  |----------------------------|-------------|---------------------------------|
-  | `:cve`                     | `String.t()`| CVE identifier (e.g. "CVE-2024-1234") |
-  | `:title`                   | `String.t()`| Vulnerability title            |
-  | `:description_zh`         | `String.t()`| Chinese description           |
-  | `:description_origin`      | `String.t()`| Original English description   |
-  | `:solution`                | `String.t()`| Remediation guidance            |
-  | `:severity`                | `String.t()`| Severity level                  |
-  | `:cwe`                     | `String.t()`| CWE classification             |
-  | `:product`                 | `String.t()`| Affected product                |
-  | `:references`              | `String.t()`| Reference links                |
-  | `:published_at`            | `integer()` | Unix timestamp                  |
-  | `:base_cvssv2_score`       | `float()`   | CVSS v2 base score             |
-  | `:cvss_vector_string`      | `String.t()`| CVSS vector string             |
-
   ## Examples
 
-      {:ok, resp} = ExYak.Tools.list_cves(channel, severity: "critical", year: "2024")
+      {:ok, resp} = ExYak.Tools.list_cves(severity: "critical", year: "2024")
   """
-  @spec list_cves(GRPC.Channel.t(), cve_query_opts()) :: {:ok, map()} | {:error, term()}
-  def list_cves(channel, opts \\ []) do
+  @spec list_cves(cve_query_opts()) :: {:ok, map()} | {:error, term()}
+  def list_cves(opts \\ []) do
     req = %ExYak.Generated.Ypb.QueryCVERequest{
       Pagination: build_pagination(opts),
       Severity: Keyword.get(opts, :severity, ""),
@@ -106,9 +85,11 @@ defmodule ExYak.Tools do
       Product: Keyword.get(opts, :product, "")
     }
 
-    with {:ok, resp} <- Stub.query_cve(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.query_cve(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
@@ -116,7 +97,6 @@ defmodule ExYak.Tools do
 
   ## Parameters
 
-    - `channel` — a connected `GRPC.Channel.t()`
     - `cve_id` — the CVE identifier (e.g. `"CVE-2024-1234"`)
 
   ## Returns
@@ -126,35 +106,28 @@ defmodule ExYak.Tools do
 
   ## Examples
 
-      {:ok, cve} = ExYak.Tools.fetch_cve(channel, "CVE-2024-1234")
-      # cve[:title] => "Remote Code Execution in Component X"
-      # cve[:severity] => "critical"
+      {:ok, cve} = ExYak.Tools.fetch_cve("CVE-2024-1234")
   """
-  @spec fetch_cve(GRPC.Channel.t(), String.t()) :: {:ok, map()} | {:error, term()}
-  def fetch_cve(channel, cve_id) when is_binary(cve_id) do
+  @spec fetch_cve(String.t()) :: {:ok, map()} | {:error, term()}
+  def fetch_cve(cve_id) when is_binary(cve_id) do
     req = %ExYak.Generated.Ypb.GetCVERequest{CVE: cve_id}
 
-    with {:ok, resp} <- Stub.get_cve(channel, req) do
-      {:ok, Response.to_snake_case(resp)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.get_cve(channel, req) do
+        {:ok, Response.to_snake_case(resp)}
+      end
+    end)
   end
 
   @doc """
   Runs a port scan (server streaming).
 
-  Streams back `ExYak.Generated.Ypb.ExecResult` chunks with scan progress and results.
-
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of scan options (see `t:port_scan_opts/0`)
-
   ## Options
 
   | Option        | Type               | Default     | Description                        |
   |---------------|--------------------|-------------|------------------------------------|
-  | `:targets`    | `String.t()`        | `""`        | Target hosts/CIDR (e.g. `"192.168.1.0/24"`) |
-  | `:ports`      | `String.t()`        | `"80,443"`  | Ports to scan (e.g. `"1-1000"`, `"22,80,443"`) |
+  | `:targets`    | `String.t()`        | `""`        | Target hosts/CIDR |
+  | `:ports`      | `String.t()`        | `"80,443"`  | Ports to scan |
   | `:mode`       | `String.t()`        | `""`        | Scan mode                          |
   | `:concurrency`| `non_neg_integer()` | `0`        | Concurrent probes (0 = auto)       |
   | `:active`     | `boolean()`         | `false`     | Active probing (vs passive)         |
@@ -167,15 +140,11 @@ defmodule ExYak.Tools do
 
   ## Examples
 
-      {:ok, stream} = ExYak.Tools.port_scan(channel,
-        targets: "192.168.1.0/24",
-        ports: "22,80,443,8080",
-        concurrency: 100
-      )
+      {:ok, stream} = ExYak.Tools.port_scan(targets: "192.168.1.0/24", ports: "22,80,443,8080")
       results = Enum.to_list(stream)
   """
-  @spec port_scan(GRPC.Channel.t(), port_scan_opts()) :: {:ok, Enumerable.t()} | {:error, term()}
-  def port_scan(channel, opts) when is_list(opts) do
+  @spec port_scan(port_scan_opts()) :: {:ok, Enumerable.t()} | {:error, term()}
+  def port_scan(opts) when is_list(opts) do
     req = %ExYak.Generated.Ypb.PortScanRequest{
       Targets: Keyword.get(opts, :targets, ""),
       Ports: Keyword.get(opts, :ports, "80,443"),
@@ -185,18 +154,15 @@ defmodule ExYak.Tools do
       SaveToDB: Keyword.get(opts, :save_to_db, false)
     }
 
-    with {:ok, stream} <- Stub.port_scan(channel, req) do
-      {:ok, Stream.map(stream, &Response.to_snake_case/1)}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, stream} <- Stub.port_scan(channel, req) do
+        {:ok, Stream.map(stream, &Response.to_snake_case/1)}
+      end
+    end)
   end
 
   @doc """
   Generates a reverse shell command.
-
-  ## Parameters
-
-    - `channel` — a connected `GRPC.Channel.t()`
-    - `opts` — keyword list of shell options (see `t:reverse_shell_opts/0`)
 
   ## Options
 
@@ -215,16 +181,10 @@ defmodule ExYak.Tools do
 
   ## Examples
 
-      {:ok, resp} = ExYak.Tools.generate_reverse_shell(channel,
-        ip: "10.0.0.1",
-        port: 4444,
-        system: "linux",
-        shell_type: "bash"
-      )
+      {:ok, resp} = ExYak.Tools.generate_reverse_shell(ip: "10.0.0.1", port: 4444, system: "linux")
   """
-  @spec generate_reverse_shell(GRPC.Channel.t(), reverse_shell_opts()) ::
-          {:ok, map()} | {:error, term()}
-  def generate_reverse_shell(channel, opts) when is_list(opts) do
+  @spec generate_reverse_shell(reverse_shell_opts()) :: {:ok, map()} | {:error, term()}
+  def generate_reverse_shell(opts) when is_list(opts) do
     system = Keyword.get(opts, :system, "linux")
     cmd_type = Keyword.get(opts, :cmd_type, "ReverseShell")
 
@@ -241,6 +201,7 @@ defmodule ExYak.Tools do
       end
 
     encode = Keyword.get(opts, :encode, "")
+
     encode_mapped =
       case String.downcase(encode) do
         "base64" -> "Base64"
@@ -260,11 +221,13 @@ defmodule ExYak.Tools do
       Encode: encode_mapped
     }
 
-    with {:ok, resp} <- Stub.generate_reverse_shell_command(channel, req) do
-      map = Response.to_snake_case(resp)
-      map = if Map.has_key?(map, :result), do: Map.put(map, :command, map[:result]), else: map
-      {:ok, map}
-    end
+    Pool.checkout(fn channel ->
+      with {:ok, resp} <- Stub.generate_reverse_shell_command(channel, req) do
+        map = Response.to_snake_case(resp)
+        map = if Map.has_key?(map, :result), do: Map.put(map, :command, map[:result]), else: map
+        {:ok, map}
+      end
+    end)
   end
 
   defp build_pagination(opts) do
